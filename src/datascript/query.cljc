@@ -915,7 +915,7 @@
      (recur (-collect-tuples acc rel len copy-map) (next rels) symbols))))
 
 (defn collect [context symbols]
-  (into #{} 
+  (into #{}
         (map #(do (timeout/assert-time-left)
                   (vec %)))
         (-collect context symbols)))
