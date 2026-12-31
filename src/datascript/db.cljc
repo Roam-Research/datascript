@@ -254,6 +254,25 @@
 #?(:cljs (goog/exportSymbol "datascript.db.Datom" Datom))
 
 #?(:cljs
+   (defn- ^number datom-value-hash [v]
+     ;; For these integers, core's modulo operation leaves v unchanged.
+     ;; Use core's string algorithm without caching every block's text.
+     (cond
+       (and (js/Number.isSafeInteger v) (< -2147483647 v 2147483647)) v
+       (string? v) (m3-hash-int (hash-string* v))
+       :else (hash v))))
+
+#?(:cljs
+   (defn- ^number compact-hash [^Datom d]
+     ;; Only compact rows have already proved e is a signed 31-bit integer.
+     ;; Keywords implement IHash and cache their own hash. Match core's
+     ;; coercion to a signed int and delegate all other attributes to core.
+     (let [a (.-a d)]
+       (-> (.-e d)
+         (hash-combine (if (keyword? a) (bit-xor (-hash ^cljs.core/Keyword a) 0) (hash a)))
+         (hash-combine (datom-value-hash (.-v d)))))))
+
+#?(:cljs
    (do
      ;; Share Datom's protocol masks on the prototype. Serialization writes
      ;; idx, but hashing a database must not grow every row by a cache field.
@@ -261,7 +280,7 @@
      (set! (.-prototype CompactDatom)
        (specify! (Datom. 0 nil nil 0 0 0)
          IHash
-         (-hash [d] (hash-datom d))))))
+         (-hash [d] (compact-hash d))))))
 
 #?(:cljs
    (defn- small-id [x]
