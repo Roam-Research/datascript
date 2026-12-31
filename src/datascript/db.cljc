@@ -253,10 +253,35 @@
 
 #?(:cljs (goog/exportSymbol "datascript.db.Datom" Datom))
 
+#?(:cljs
+   (do
+     ;; Share Datom's protocol masks on the prototype. Serialization writes
+     ;; idx, but hashing a database must not grow every row by a cache field.
+     (deftype ^:private CompactDatom [^number e a v ^number tx ^:mutable ^number idx])
+     (set! (.-prototype CompactDatom)
+       (specify! (Datom. 0 nil nil 0 0 0)
+         IHash
+         (-hash [d] (hash-datom d))))))
+
+#?(:cljs
+   (defn- small-id [x]
+     ;; V8 can widen a field for every row if a range bound or even a small
+     ;; integer from a double array arrives as a heap number. Normalize only
+     ;; exact signed 31-bit values. Keep all other inputs unchanged.
+     (when (number? x)
+       (let [n (bit-shift-right (bit-shift-left x 1) 1)]
+         (when (js/Object.is n x) n)))))
+
 (defn ^Datom datom
-  ([e a v] (Datom. e a v tx0 0 0))
-  ([e a v tx] (Datom. e a v tx 0 0))
-  ([e a v tx added] (Datom. e a v (if added tx (- tx)) 0 0)))
+  ([e a v] (datom e a v tx0))
+  ([e a v tx]
+   #?(:clj  (Datom. e a v tx 0 0)
+      :cljs (let [eid (small-id e)
+                  tid (small-id tx)]
+              (if (and (some? eid) (some? tid))
+                (CompactDatom. eid a v tid 0)
+                (Datom. e a v tx 0 0)))))
+  ([e a v tx added] (datom e a v (if added tx (- tx)))))
 
 (defn datom? [x] (instance? Datom x))
 
